@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bike Shooter</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#050510;display:flex;justify-content:center;align-items:center;height:100vh;overflow:hidden}
+#c{display:block;cursor:crosshair}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
+const W=800,H=500;
+canvas.width=W;canvas.height=H;
+function resize(){const s=Math.min(window.innerWidth/W,window.innerHeight/H);canvas.style.width=W*s+'px';canvas.style.height=H*s+'px';}
+resize();window.addEventListener('resize',resize);
+
+let scene='menu',hp=100,coins=200,score=0,frame=0,dead=false,lastShot=0;
+
+const WEPS={
+  none:{label:'ידיים',price:0,owned:true,rate:700,spd:6,col:'#888',show:false},
+  pistol:{label:'אקדח',price:36.90,owned:false,rate:500,spd:13,col:'#444',show:true},
+  rifle:{label:'רובה',price:89.90,owned:false,rate:180,spd:20,col:'#7B3F00',show:true},
+  shotgun:{label:'שוטגאן',price:129.90,owned:false,rate:900,spd:13,col:'#222',show:true}
+};
+let gun='none';
+const player={x:160,y:345,dir:1,angle:0};
+let bullets=[],foes=[],sparks=[],spawnT=0,scroll=0;
+
+const K={};
+document.addEventListener('keydown',e=>{K[e.key]=1;if([' ','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();});
+document.addEventListener('keyup',e=>{K[e.key]=0;});
+const M={x:400,y:250};
+canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();M.x=(e.clientX-r.left)*W/r.width;M.y=(e.clientY-r.top)*H/r.height;});
+canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect();onClick((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height);});
+
+function inR(x,y,rx,ry,rw,rh){return x>=rx&&x<=rx+rw&&y>=ry&&y<=ry+rh;}
+
+function onClick(x,y){
+  if(scene==='menu'){
+    if(inR(x,y,300,215,200,58))startGame();
+    else if(inR(x,y,300,295,200,58))scene='shop';
+  } else if(scene==='shop'){
+    if(inR(x,y,18,12,110,38))scene='menu';
+    ['pistol','rifle','shotgun'].forEach((k,i)=>{
+      const cy=115+i*120;
+      if(inR(x,y,578,cy+30,155,44)){
+        const w=WEPS[k];
+        if(w.owned)gun=k;
+        else if(coins>=w.price){w.owned=true;coins-=w.price;gun=k;}
+      }
+    });
+  } else if(scene==='game'){
+    if(dead){scene='menu';dead=false;}
+    else fire(x,y);
+  }
+}
+
+function startGame(){
+  scene='game';hp=100;score=0;bullets=[];foes=[];sparks=[];spawnT=0;dead=false;
+  player.x=160;player.y=345;player.dir=1;
+}
+
+function fire(tx,ty){
+  const now=Date.now(),w=WEPS[gun];
+  if(now-lastShot<w.rate)return;
+  lastShot=now;
+  const gx=player.x+(player.dir>0?72:8),gy=player.y-25;
+  const dx=tx-gx,dy=ty-gy,d=Math.hypot(dx,dy)||1;
+  const mk=()=>({x:gx,y:gy,vx:dx/d*w.spd,vy:dy/d*w.spd});
+  if(gun==='shotgun'){for(let i=-2;i<=2;i++){const b=mk();b.vx+=i*0.06*4;b.vy+=i*0.06*3;bullets.push(b);}}
+  else bullets.push(mk());
+  for(let i=0;i<6;i++)sparks.push({x:gx,y:gy,vx:(Math.random()-.5)*5+dx/d*4,vy:(Math.random()-.5)*5+dy/d*4,life:12,max:12,c:'#FFD700',r:Math.random()*3+1.5});
+}
+
+function spawnFoe(){
+  const fr=Math.random()>.5;
+  const cols=['#cc2222','#2a9a2a','#7722cc','#cc8800'];
+  foes.push({x:fr?W+30:-50,y:340,vx:(1.2+Math.random()*1.5)*(fr?-1:1),hp:100,maxHp:100,color:cols[Math.floor(Math.random()*cols.length)],reward:10+Math.floor(Math.random()*15),wa:0,fr});
+}
+
+function updateGame(){
+  frame++;
+  if(K['ArrowLeft']||K['a']||K['A']){player.x-=4;player.dir=-1;player.angle+=0.14;}
+  if(K['ArrowRight']||K['d']||K['D']){player.x+=4;player.dir=1;player.angle+=0.14;}
+  player.x=Math.max(10,Math.min(W-90,player.x));
+  if(K[' '])fire(M.x,M.y);
+  scroll=(scroll+1.5)%100;
+  spawnT++;
+  if(spawnT>=Math.max(50,160-score*1.5)){spawnFoe();spawnT=0;}
+  bullets=bullets.filter(b=>{b.x+=b.vx;b.y+=b.vy;return b.x>-30&&b.x<W+30&&b.y>-30&&b.y<H+30;});
+  foes.forEach(f=>{
+    f.x+=f.vx;f.wa+=0.13;
+    for(let i=bullets.length-1;i>=0;i--){
+      const b=bullets[i];
+      if(Math.hypot(b.x-(f.x+12),b.y-(f.y+20))<26){
+        f.hp-=100;bullets.splice(i,1);
+        for(let j=0;j<8;j++)sparks.push({x:f.x+12,y:f.y+20,vx:(Math.random()-.5)*7,vy:(Math.random()-.5)*7-1,life:20,max:20,c:'#ff2222',r:Math.random()*3+2});
+        break;
+      }
+    }
+    if(Math.hypot((f.x+12)-(player.x+40),(f.y+20)-(player.y-10))<42)hp-=0.15;
+  });
+  foes=foes.filter(f=>{
+    if(f.hp<=0){score++;coins+=f.reward;for(let j=0;j<14;j++)sparks.push({x:f.x+12,y:f.y+20,vx:(Math.random()-.5)*9,vy:(Math.random()-.5)*9-3,life:30,max:30,c:f.color,r:Math.random()*4+3});return false;}
+    return true;
+  });
+  sparks=sparks.filter(s=>{s.x+=s.vx;s.y+=s.vy;s.vy+=.25;s.life--;return s.life>0;});
+  if(hp<=0){hp=0;dead=true;}
+}
+
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+
+function drawBtn(x,y,w,h,label,c1,c2,dis){
+  const g=ctx.createLinearGradient(x,y,x,y+h);
+  g.addColorStop(0,dis?'#444':c1);g.addColorStop(1,dis?'#2a2a2a':c2);
+  rr(x,y,w,h,10);ctx.fillStyle=g;ctx.fill();
+  ctx.strokeStyle=dis?'#555':'rgba(255,255,255,0.3)';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle=dis?'#666':'#fff';ctx.font='bold 18px Arial';ctx.textAlign='center';
+  ctx.fillText(label,x+w/2,y+h/2+6);ctx.textAlign='left';
+}
+
+function drawRider(rx,ry,rdir,rangle,showGun){
+  ctx.save();
+  if(rdir<0){ctx.translate((rx+40)*2,0);ctx.scale(-1,1);}
+  const gray='#888',bike='#555';
+  const bkW=rx+14,frW=rx+66,wY=ry+28,wR=21;
+  [bkW,frW].forEach(wx=>{
+    ctx.beginPath();ctx.arc(wx,wY,wR,0,Math.PI*2);ctx.strokeStyle='#333';ctx.lineWidth=5;ctx.stroke();
+    ctx.beginPath();ctx.arc(wx,wY,wR-4,0,Math.PI*2);ctx.strokeStyle='#4a4a4a';ctx.lineWidth=2;ctx.stroke();
+    ctx.strokeStyle='#3a3a3a';ctx.lineWidth=1.5;
+    for(let i=0;i<8;i++){const a=rangle+i*Math.PI/4;ctx.beginPath();ctx.moveTo(wx,wY);ctx.lineTo(wx+Math.cos(a)*(wR-4),wY+Math.sin(a)*(wR-4));ctx.stroke();}
+    ctx.beginPath();ctx.arc(wx,wY,4,0,Math.PI*2);ctx.fillStyle='#555';ctx.fill();
+  });
+  const sX=rx+38,sY=wY-30,hX=rx+62,hY=wY-28;
+  ctx.lineWidth=3;ctx.strokeStyle=bike;
+  ctx.beginPath();ctx.moveTo(bkW,wY);ctx.lineTo(sX,sY);ctx.lineTo(frW,wY);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sX,sY);ctx.lineTo(hX,hY);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(hX,hY);ctx.lineTo(frW,wY);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(bkW,wY);ctx.lineTo(rx+40,wY-12);ctx.lineTo(hX,hY);ctx.stroke();
+  ctx.fillStyle='#333';rr(sX-10,sY-5,22,6,3);ctx.fill();
+  ctx.lineWidth=3;ctx.strokeStyle='#444';
+  ctx.beginPath();ctx.moveTo(hX,hY);ctx.lineTo(hX+2,hY-13);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(hX-2,hY-11);ctx.lineTo(hX+9,hY-9);ctx.stroke();
+  const cX=rx+40,cY=wY-12;
+  const p1x=cX+Math.cos(rangle)*10,p1y=cY+Math.sin(rangle)*10;
+  const p2x=cX-Math.cos(rangle)*10,p2y=cY-Math.sin(rangle)*10;
+  ctx.lineWidth=2.5;ctx.strokeStyle='#444';
+  ctx.beginPath();ctx.moveTo(p1x,p1y);ctx.lineTo(p2x,p2y);ctx.stroke();
+  ctx.fillStyle='#444';[[p1x,p1y],[p2x,p2y]].forEach(([px,py])=>{ctx.fillRect(px-5,py-2,10,4);});
+  ctx.strokeStyle=gray;ctx.lineWidth=6;
+  ctx.beginPath();ctx.moveTo(sX,sY+2);ctx.quadraticCurveTo(sX-10,sY+12,p2x,p2y);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sX+4,sY+2);ctx.quadraticCurveTo(sX+16,sY+14,p1x,p1y);ctx.stroke();
+  ctx.fillStyle=gray;rr(sX-7,sY-35,20,28,[5,5,2,2]);ctx.fill();
+  ctx.beginPath();ctx.arc(sX+4,sY-46,12,0,Math.PI*2);ctx.fillStyle=gray;ctx.fill();
+  ctx.fillStyle='#333';ctx.beginPath();ctx.arc(sX+8,sY-47,2.5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#777';ctx.beginPath();ctx.arc(sX-4,sY-46,3,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=gray;ctx.lineWidth=5;
+  ctx.beginPath();ctx.moveTo(sX+5,sY-25);ctx.quadraticCurveTo(sX+22,sY-12,hX+5,hY-10);ctx.stroke();
+  if(showGun&&gun!=='none'){
+    const wx2=sX+30,wy2=sY-20;
+    ctx.strokeStyle=gray;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(sX+5,sY-25);ctx.lineTo(wx2,wy2);ctx.stroke();
+    ctx.save();ctx.translate(wx2,wy2);ctx.fillStyle=WEPS[gun].col;
+    if(gun==='pistol'){ctx.fillRect(0,-5,22,11);ctx.fillRect(6,-13,14,8);}
+    else if(gun==='rifle'){ctx.fillRect(-6,-5,46,11);ctx.fillRect(12,-14,22,9);}
+    else if(gun==='shotgun'){ctx.fillRect(-4,-5,40,12);ctx.fillRect(4,-9,28,4);}
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawFoe(f){
+  const {x,y,color,wa}=f;
+  ctx.save();
+  const facingRight=x<player.x;
+  if(!facingRight){ctx.translate((x+12)*2,0);ctx.scale(-1,1);}
+  const walk=Math.sin(wa)*10;
+  ctx.beginPath();ctx.ellipse(x+12,y+54,18,5,0,0,Math.PI*2);ctx.fillStyle='rgba(0,0,0,0.35)';ctx.fill();
+  ctx.beginPath();ctx.arc(x+12,y+12,13,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
+  ctx.fillStyle='#ff1a1a';ctx.beginPath();ctx.arc(x+8,y+9,3.5,0,Math.PI*2);ctx.arc(x+16,y+9,3.5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#000';ctx.beginPath();ctx.arc(x+8,y+9,1.8,0,Math.PI*2);ctx.arc(x+16,y+9,1.8,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ddd';ctx.fillRect(x+6,y+19,12,5);
+  ctx.fillStyle=color;ctx.fillRect(x+8,y+19,2,5);ctx.fillRect(x+12,y+19,2,5);
+  ctx.fillStyle=color;ctx.fillRect(x+4,y+25,16,22);
+  ctx.strokeStyle=color;ctx.lineWidth=6;
+  ctx.beginPath();ctx.moveTo(x+6,y+28);ctx.lineTo(x-6,y+40+walk*.3);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x+18,y+28);ctx.lineTo(x+28,y+38-walk*.3);ctx.stroke();
+  ctx.strokeStyle='#ff3333';ctx.lineWidth=1.5;
+  [-9,-6,-3].forEach(ox=>{ctx.beginPath();ctx.moveTo(x+ox,y+40+walk*.3);ctx.lineTo(x+ox-3,y+47+walk*.3);ctx.stroke();});
+  ctx.strokeStyle=color;ctx.lineWidth=7;
+  ctx.beginPath();ctx.moveTo(x+8,y+47);ctx.lineTo(x+5,y+54+walk);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x+16,y+47);ctx.lineTo(x+19,y+54-walk);ctx.stroke();
+  ctx.restore();
+}
+
+function drawBG(){
+  const sg=ctx.createLinearGradient(0,0,0,400);
+  sg.addColorStop(0,'#080818');sg.addColorStop(1,'#181838');
+  ctx.fillStyle=sg;ctx.fillRect(0,0,W,400);
+  ctx.fillStyle='rgba(255,255,255,.7)';
+  for(let i=0;i<60;i++)ctx.fillRect((i*163+frame*.04)%W,(i*97)%190+5,i%4?1:2,i%4?1:2);
+  const bs=[{x:0,w:80,h:150},{x:85,w:55,h:200},{x:145,w:100,h:115},{x:250,w:65,h:175},{x:320,w:90,h:135},{x:415,w:60,h:195},{x:480,w:95,h:155},{x:580,w:75,h:140},{x:660,w:90,h:185},{x:755,w:60,h:120}];
+  bs.forEach(b=>{
+    const bx=((b.x-scroll*.25)%(W+150)+W+150)%(W+150)-100;
+    ctx.fillStyle='#0d0d22';ctx.fillRect(bx,400-b.h,b.w,b.h);
+    for(let r2=0;r2<Math.floor(b.h/24);r2++){
+      for(let c=0;c<Math.floor(b.w/18);c++){
+        if((bx*7+r2*3+c*5)%7>2){ctx.fillStyle='rgba(255,255,160,0.2)';ctx.fillRect(bx+c*18+4,400-b.h+r2*24+5,9,11);}
+        ctx.fillStyle='#0d0d22';
+      }
+    }
+  });
+  ctx.fillStyle='#1c1c1c';ctx.fillRect(0,400,W,100);
+  ctx.fillStyle='#222';ctx.fillRect(0,405,W,90);
+  ctx.strokeStyle='#3a3a3a';ctx.lineWidth=3;ctx.setLineDash([40,30]);
+  ctx.beginPath();ctx.moveTo(0,445);ctx.lineTo(W,445);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#2a2a2a';ctx.fillRect(0,400,W,6);
+}
+
+function drawHUD(){
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(10,10,204,24);
+  ctx.fillStyle=`hsl(${hp*1.2},100%,40%)`;ctx.fillRect(10,10,hp*2,24);
+  ctx.strokeStyle='#777';ctx.lineWidth=1.5;ctx.strokeRect(10,10,204,24);
+  ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';
+  ctx.fillText('❤ '+Math.ceil(hp)+'/100',112,26);ctx.textAlign='left';
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(10,40,140,22);
+  ctx.fillStyle='#FFD700';ctx.font='bold 13px Arial';ctx.fillText('₪ '+Math.floor(coins),15,56);
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(W-155,10,145,22);
+  ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='right';ctx.fillText('Score: '+score,W-12,26);
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(W-155,38,145,22);
+  ctx.fillStyle='#ccc';ctx.font='13px Arial';ctx.fillText(WEPS[gun].label,W-12,54);ctx.textAlign='left';
+}
+
+function drawMenu(){
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0a0a1e');g.addColorStop(1,'#1a0a2e');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(255,255,255,.5)';
+  for(let i=0;i<80;i++)ctx.fillRect((i*173+frame*.05)%W,(i*89)%H,i%5?1:2,i%5?1:2);
+  frame++;
+  ctx.save();ctx.shadowColor='#6644ff';ctx.shadowBlur=25;
+  ctx.fillStyle='#fff';ctx.font='bold 58px Arial';ctx.textAlign='center';ctx.fillText('BIKE SHOOTER',W/2,105);
+  ctx.shadowBlur=0;ctx.fillStyle='#aaaaff';ctx.font='22px Arial';ctx.fillText('רוכב על אופניים',W/2,145);ctx.restore();
+  const ox=player.x,oy=player.y,oa=player.angle,od=player.dir;
+  player.x=W/2-40;player.y=290;player.angle+=0.05;player.dir=1;
+  drawRider(player.x,player.y,player.dir,player.angle,true);
+  player.x=ox;player.y=oy;player.angle=oa;player.dir=od;
+  drawBtn(300,215,200,58,'▶  PLAY','#1a6e30','#2ecc50');
+  drawBtn(300,295,200,58,'🛒  SHOP','#7a4a10','#e8920a');
+  ctx.fillStyle='#555';ctx.font='13px Arial';ctx.textAlign='center';
+  ctx.fillText('← → / WASD לנוע  |  עכבר לכוון  |  לחיצה / SPACE לירות',W/2,488);ctx.textAlign='left';
+}
+
+function drawShop(){
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0a160a');g.addColorStop(1,'#0e240e');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#FFD700';ctx.font='bold 36px Arial';ctx.textAlign='center';ctx.fillText('🛒 חנות נשקים',W/2,55);
+  ctx.fillText('יתרה: '+coins.toFixed(2)+' ₪',W/2,88);ctx.textAlign='left';
+  drawBtn(18,12,110,38,'← חזור','#2a2a2a','#444');
+  ['pistol','rifle','shotgun'].forEach((k,i)=>{
+    const w=WEPS[k],cy=115+i*120,isEq=(gun===k);
+    ctx.fillStyle=isEq?'rgba(80,160,80,.25)':'rgba(30,30,50,.85)';
+    ctx.strokeStyle=isEq?'#66ee66':w.owned?'#4488cc':'#444';ctx.lineWidth=2;
+    rr(50,cy,700,100,10);ctx.fill();ctx.stroke();
+    const wx=70,wy=cy+52;ctx.fillStyle=w.col;
+    if(k==='pistol'){ctx.fillRect(wx,wy-8,38,16);ctx.fillRect(wx+8,wy-20,20,12);}
+    else if(k==='rifle'){ctx.fillRect(wx-5,wy-7,65,14);ctx.fillRect(wx+14,wy-19,28,12);}
+    else if(k==='shotgun'){ctx.fillRect(wx,wy-8,55,16);ctx.fillRect(wx+5,wy-14,35,6);}
+    ctx.fillStyle='#fff';ctx.font='bold 22px Arial';ctx.fillText(w.label,185,cy+35);
+    ctx.fillStyle='#aaa';ctx.font='14px Arial';
+    ctx.fillText('קצב ירי: '+Math.round(1000/w.rate*10)/10+'/שנ׳',185,cy+60);
+    ctx.fillText('מחיר: '+w.price.toFixed(2)+' ₪',185,cy+80);
+    if(w.owned)drawBtn(578,cy+30,155,44,isEq?'✓ מצויד':'+ צייד',isEq?'#1a5e1a':'#1a3a5e',isEq?'#2acc2a':'#2a66cc');
+    else drawBtn(578,cy+30,155,44,w.price.toFixed(2)+' ₪','#5e3a1a','#cc7722',coins<w.price);
+  });
+}
+
+function drawGameOver(){
+  ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.shadowColor='#ff0000';ctx.shadowBlur=35;
+  ctx.fillStyle='#ff3333';ctx.font='bold 72px Arial';ctx.textAlign='center';ctx.fillText('GAME OVER',W/2,H/2-40);
+  ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.font='26px Arial';
+  ctx.fillText('Score: '+score+'   |   '+Math.floor(coins)+' ₪',W/2,H/2+15);
+  ctx.fillStyle='#888';ctx.font='20px Arial';ctx.fillText('לחץ לחזור לתפריט',W/2,H/2+58);
+  ctx.restore();ctx.textAlign='left';
+}
+
+function loop(){
+  ctx.clearRect(0,0,W,H);
+  if(scene==='menu'){drawMenu();}
+  else if(scene==='shop'){drawShop();}
+  else{
+    if(!dead)updateGame();
+    drawBG();
+    foes.forEach(drawFoe);
+    drawRider(player.x,player.y,player.dir,player.angle,true);
+    bullets.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,4,0,Math.PI*2);ctx.fillStyle='#FFD700';ctx.fill();});
+    ctx.save();
+    sparks.forEach(s=>{ctx.globalAlpha=s.life/s.max;ctx.beginPath();ctx.arc(s.x,s.y,s.r*(s.life/s.max),0,Math.PI*2);ctx.fillStyle=s.c;ctx.fill();});
+    ctx.globalAlpha=1;ctx.restore();
+    drawHUD();
+    if(dead)drawGameOver();
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
